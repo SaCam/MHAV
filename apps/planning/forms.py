@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.auth import get_user_model
 from django.db.models import Q
-from .models import Season, Dog, Combination, TrainingGroup, Enrollment, CourseApplication, TrainerSeasonAvailability
+from .models import Season, Dog, Combination, TrainingGroup, Enrollment, CourseApplication, TrainerSeasonAvailability, ensure_provisional_trainer_availability
 
 class StyledForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
@@ -61,6 +61,7 @@ class TrainingGroupForm(StyledForm):
         self.season = season or (self.instance.season if self.instance.pk else None)
         if self.season is None:
             raise ValueError('A season is required to edit a lesson group.')
+        ensure_provisional_trainer_availability(self.season)
         courses = SitePage.objects.filter(
             Q(slug__in=TRAINING_SLUGS) | Q(slug__startswith='cursus-')
         ).exclude(slug='phv-knpv')
@@ -70,13 +71,26 @@ class TrainingGroupForm(StyledForm):
             courses = courses.filter(is_published=True)
         self.fields['course'].queryset = courses.order_by('menu_order', 'title')
         self.fields['course'].required = True
+        eligible_responses = list(
+            TrainerSeasonAvailability.objects.filter(season=self.season).select_related('trainer')
+        )
         eligible_ids = [
             response.trainer_id
-            for response in TrainerSeasonAvailability.objects.filter(season=self.season)
+            for response in eligible_responses
             if response.available_count > 0
         ]
+        provisional_ids = [
+            response.trainer_id
+            for response in eligible_responses
+            if response.trainer.is_active
+            and not response.trainer.has_usable_password()
+            and response.response == TrainerSeasonAvailability.Response.ALL
+        ]
         self.fields['trainer'].queryset = get_user_model().objects.filter(
-            is_active=True, groups__name='MHAV - Trainer', pk__in=eligible_ids
+            groups__name='MHAV - Trainer',
+            pk__in=eligible_ids,
+        ).filter(
+            Q(is_active=True) | Q(pk__in=provisional_ids)
         ).distinct().order_by('last_name', 'first_name')
         self.fields['trainer'].label_from_instance = lambda u: u.get_full_name() or u.email or u.username
         self.fields['trainer'].required = False

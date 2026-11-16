@@ -22,6 +22,8 @@ def overview(request):
 @user_passes_test(is_planner, login_url='accounts:login')
 def season_detail(request, pk):
     season=get_object_or_404(Season,pk=pk)
+    from .models import ensure_provisional_trainer_availability
+    ensure_provisional_trainer_availability(season)
     groups=TrainingGroup.objects.filter(season=season).select_related('trainer').annotate(placed_count=Count('enrollments',filter=Q(enrollments__status='placed')))
     responses = list(season.trainer_availabilities.select_related('trainer').all())
     for response in responses:

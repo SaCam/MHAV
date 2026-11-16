@@ -23,14 +23,24 @@ def ensure_payment(application):
 
 def payment_price_problem(application, group):
     """Fail closed when the season/course price was not configured."""
+    # Use FK IDs so this also works with lightweight objects that expose
+    # season_id/course_id without loading the related model instances.
+    season_id = getattr(group, 'season_id', None)
+    course_id = getattr(application, 'course_id', None)
+
     offering = SeasonCourseOffering.objects.filter(
-        season=group.season,
-        course=application.course,
+        season_id=season_id,
+        course_id=course_id,
     ).first()
+
     if offering is None or offering.course_price is None or offering.course_price <= 0:
+        course = getattr(application, 'course', None)
+        season = getattr(group, 'season', None)
+        course_title = getattr(course, 'title', None) or f'cursus #{course_id}'
+        season_label = str(season) if season is not None else f'seizoen #{season_id}'
         return (
-            f'Geen cursusprijs ingesteld voor {application.course.title} '
-            f'in {group.season}. Stel eerst de prijs in bij Financiën.'
+            f'Geen cursusprijs ingesteld voor {course_title} '
+            f'in {season_label}. Stel eerst de prijs in bij Financiën.'
         )
     return None
 

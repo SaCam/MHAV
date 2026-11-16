@@ -24,6 +24,10 @@ class Season(models.Model):
         first = self.starts_on + timedelta(days=(day_numbers[self.lesson_day] - self.starts_on.weekday()) % 7)
         return [first + timedelta(weeks=i) for i in range(self.lesson_count)]
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        ensure_provisional_trainer_availability(self)
+
     class Meta:
         ordering = ('-starts_on',)
     def clean(self):
@@ -315,6 +319,42 @@ class TrainerSeasonAvailability(models.Model):
     @property
     def available_count(self):
         return sum(self.status_for_date(day) == 'yes' for day in self.season.lesson_dates)
+
+
+def ensure_provisional_trainer_availability(season):
+    """Ensure login-disabled trainer accounts have an all-available response.
+
+    This is intentionally idempotent and also runs when a season is opened or
+    its group form is prepared. Trainers are often created after the season,
+    so relying only on Season.save() leaves them out of the availability list.
+    Existing responses are never overwritten.
+    """
+    if not season or season.status != Season.Status.DRAFT:
+        return 0
+
+    from django.contrib.auth import get_user_model
+
+    # A provisional account is ACTIVE but has password login disabled in
+    # Django Admin. is_active=False means suspended, not provisional.
+    trainer_accounts = get_user_model().objects.filter(
+        is_active=True,
+        groups__name='MHAV - Trainer',
+    ).distinct()
+    provisional_trainers = (u for u in trainer_accounts if not u.has_usable_password())
+
+    created = 0
+    for trainer in provisional_trainers:
+        _, was_created = TrainerSeasonAvailability.objects.get_or_create(
+            season=season,
+            trainer=trainer,
+            defaults={
+                'response': TrainerSeasonAvailability.Response.ALL,
+                'unavailable_dates': [],
+                'date_statuses': {},
+            },
+        )
+        created += int(was_created)
+    return created
 
 
 class SeasonCourseOffering(models.Model):

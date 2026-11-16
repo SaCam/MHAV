@@ -234,9 +234,33 @@ def beheer_user_edit(request, user_id):
                 target.first_name = form.cleaned_data['first_name']
                 target.last_name = form.cleaned_data['last_name']
                 target.email = form.cleaned_data['email']
+                was_active = target.is_active
                 target.is_active = form.cleaned_data['is_active']
                 target.save(update_fields=['first_name', 'last_name', 'email', 'is_active'])
                 details_form.save()
+                # Activating a provisional trainer means they have claimed
+                # their account. Replace automatic availability with an
+                # unsubmitted per-date response so they must set it themselves.
+                if (
+                    not was_active
+                    and target.is_active
+                    and form.cleaned_data['role_trainer']
+                ):
+                    from apps.planning.models import TrainerSeasonAvailability
+                    for availability in TrainerSeasonAvailability.objects.filter(
+                        trainer=target,
+                        response=TrainerSeasonAvailability.Response.ALL,
+                    ).select_related('season'):
+                        availability.response = TrainerSeasonAvailability.Response.PARTIAL
+                        availability.unavailable_dates = []
+                        availability.date_statuses = {
+                            day.isoformat(): 'unset'
+                            for day in availability.season.lesson_dates
+                        }
+                        availability.save(update_fields=[
+                            'response', 'unavailable_dates',
+                            'date_statuses', 'updated_at',
+                        ])
                 names = [name for field, name in (
                     ('role_member', 'MHAV - Lid'), ('role_trainer', 'MHAV - Trainer'),
                     ('role_editor', 'MHAV - Websitebeheer'), ('role_admin', 'MHAV - Administrator')) if form.cleaned_data[field]]
@@ -244,6 +268,18 @@ def beheer_user_edit(request, user_id):
                 old_roles = Group.objects.filter(name__in=ROLE_LABELS)
                 target.groups.remove(*old_roles)
                 target.groups.add(*Group.objects.filter(name__in=names))
+                if form.cleaned_data['role_trainer'] and not target.is_active:
+                    from apps.planning.models import Season, TrainerSeasonAvailability
+                    for season in Season.objects.filter(status=Season.Status.DRAFT):
+                        TrainerSeasonAvailability.objects.get_or_create(
+                            season=season,
+                            trainer=target,
+                            defaults={
+                                'response': TrainerSeasonAvailability.Response.ALL,
+                                'unavailable_dates': [],
+                                'date_statuses': {},
+                            },
+                        )
             messages.success(request, 'Gebruiker bijgewerkt.')
             return redirect('accounts:beheer_users')
     return render(request, 'accounts/beheer_user_edit.html', {'form': form, 'details_form': details_form, 'target': target, 'target_is_trainer': target.groups.filter(name='MHAV - Trainer').exists()})
