@@ -65,8 +65,8 @@
       </div>
     </form>
     <div class="mhav-app-grid">{% for item in applications %}
-      <article class="mhav-app-card{% if item.linked_enrollment_id %} mhav-final-card{% endif %}">
-        <div class="mhav-card-top"><span class="mhav-status-chip">{% if item.linked_enrollment_id %}✓ Definitief ingeschreven{% elif item.status == 'rejected' %}Afgesloten · {{ item.get_closure_reason_display }}{% elif item.status == 'waitlist' %}Wachtlijst{% else %}{{ item.planning_state }} · {{ item.get_status_display }}{% endif %}</span><span
+      <article class="mhav-app-card{% if item.linked_enrollment_id and not item.is_cancelled %} mhav-final-card{% endif %}">
+        <div class="mhav-card-top"><span class="mhav-status-chip">{% if item.is_cancelled %}Geannuleerd{% elif item.linked_enrollment_id %}✓ Definitief ingeschreven{% elif item.status == 'rejected' %}Afgesloten · {{ item.get_closure_reason_display }}{% elif item.status == 'waitlist' %}Wachtlijst{% else %}{{ item.planning_state }} · {{ item.get_status_display }}{% endif %}</span><span
             class="mhav-app-date">{{ item.created_at|date:'d M Y · H:i' }}</span></div>
         <h2>{{ item.first_name }} &nbsp; {% if item.middle_name %} {{ item.middle_name }} &nbsp; {% endif %} {{ item.last_name }}</h2>
         <p class="mhav-app-dog">🐾 {{ item.dog_name }}{% if item.dog_breed %} · {{ item.dog_breed }}{% endif %}</p>
@@ -74,7 +74,12 @@
           <div><small>Cursus</small><strong>{{ item.course.title|default:'Niet gekozen' }}</strong></div>
           <div><small>Seizoen</small><strong>{% if item.open_application %}Open aanmelding{% else %}{{ item.season.name }}{% endif %}</strong></div>
         </div>
-        {% if item.linked_enrollment_id %}
+        {% if item.is_cancelled %}
+        <p class="mhav-app-note"><strong>Inschrijving geannuleerd.</strong> De lesplaats is vrijgegeven.</p>
+        {% if item.linked_enrollment_id %}<p>Voormalige lesgroep: {{ item.linked_enrollment.group.name }}</p>{% endif %}
+        {% if item.payment.cancelled_at %}<p>Geannuleerd op {{ item.payment.cancelled_at|date:'d-m-Y H:i' }}</p>{% endif %}
+        <div class="mhav-app-actions"><a class="button button-outline" href="{% url 'planning:application_detail' item.pk %}">Inschrijving bekijken →</a></div>
+        {% elif item.linked_enrollment_id %}
         <div class="mhav-final-details">
           <strong>Definitieve plaatsing</strong>
           <div><small>Lesgroep</small><b>{{ item.linked_enrollment.group.name }}</b></div>

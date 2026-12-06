@@ -21,7 +21,7 @@ class TrainingGroupInline(admin.TabularInline):
 class OfferingInline(admin.TabularInline):
     model = SeasonCourseOffering
     extra = 0
-    fields = ('course', 'approved', 'registration_open', 'waiting_list_enabled')
+    fields = ('course', 'registration_open', 'waiting_list_enabled')
     show_change_link = True
 
 
@@ -135,16 +135,15 @@ class CourseApplicationAdmin(admin.ModelAdmin):
 
 @admin.register(SeasonCourseOffering)
 class SeasonCourseOfferingAdmin(admin.ModelAdmin):
-    list_display = ('season', 'course', 'course_price', 'payment_term_days', 'grace_period_days', 'approved', 'registration_open', 'registration_opens_at', 'registration_closes_at', 'waiting_list_enabled')
-    list_filter = ('season', 'approved', 'registration_open', 'waiting_list_enabled')
+    list_display = ('season', 'course', 'course_price', 'payment_term_days', 'grace_period_days', 'registration_open', 'waiting_list_enabled')
+    list_filter = ('season', 'registration_open', 'waiting_list_enabled')
     search_fields = ('season__name', 'course__title')
     list_select_related = ('season', 'course')
     autocomplete_fields = ('course',)
     readonly_fields = ('approved_by', 'approved_at', 'approval_signature')
     fieldsets = (
         ('Cursusaanbod', {'fields': ('season', 'course')}),
-        ('Goedkeuring', {'fields': ('approved', 'coverage_override', 'override_reason', 'approved_by', 'approved_at', 'approval_signature')}),
-        ('Inschrijving', {'fields': ('registration_open', 'registration_opens_at', 'registration_closes_at', 'waiting_list_enabled')}),
+        ('Inschrijving', {'fields': ('registration_open', 'waiting_list_enabled')}),
         ('Financiën', {'fields': ('course_price', 'payment_term_days', 'grace_period_days')}),
     )
 

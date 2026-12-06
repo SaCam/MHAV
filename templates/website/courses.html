@@ -193,28 +193,13 @@
         <div class="container">
             <span class="editorial-kicker">ACTUEEL CURSUSAANBOD</span>
             <h2>Lesgroepen</h2>
-            <p>Lesgroepen uit gepubliceerde, actieve seizoenen.</p>
+            <p>Cursussen waarvoor lesgroepen gepland zijn.</p>
 
             <div class="mhav-plan-grid">
-                {% for group in published_groups %}
+                {% for offering in published_groups %}
                     <article class="mhav-plan-card">
-                        <h3>
-                            <a href="{% url 'website:page' group.course.slug %}">{{ group.course.title }}</a>
-                        </h3>
-                        <p>{{ group.season.name }} · {{ group.name }}</p>
-                        <p>{{ group.get_day_display }} · {{ group.starts_at|time:'H:i' }}–{{ group.ends_at|time:'H:i' }}</p>
-                        <p>
-                            {% if group.trainer %}
-                                Instructeur: {{ group.trainer.get_full_name|default:group.trainer.email }}
-                            {% endif %}
-                        </p>
-                        <p>
-                            {% if group.placed_count >= group.capacity %}
-                                Vol
-                            {% else %}
-                                {{ group.capacity|add:0 }} plaatsen totaal · {{ group.placed_count }} bezet
-                            {% endif %}
-                        </p>
+                        <h3><a href="{% url 'website:page' offering.course.slug %}">{{ offering.course.title }}</a></h3>
+                        <p>{{ offering.season.name }} · Lesgroep(en) gepland</p>
                     </article>
                 {% endfor %}
             </div>

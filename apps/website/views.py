@@ -47,33 +47,7 @@ def _section_page(request, page_key, edit_section=None, form=None):
     if page_key == 'courses':
         from apps.planning.models import TrainingGroup, Season, SeasonCourseOffering
 
-        open_pairs = {
-            (o.season_id, o.course_id)
-            for o in SeasonCourseOffering.objects.select_related('season', 'course')
-            if o.accepts_applications()
-        }
-
-        published_groups = (
-            TrainingGroup.objects.filter(
-                season_id__in=[s for s, c in open_pairs],
-                course_id__in=[c for s, c in open_pairs],
-                course__is_published=True,
-            )
-            .exclude(execution_status='completed')
-            .select_related('course', 'season', 'trainer')
-            .annotate(
-                placed_count=Count(
-                    'enrollments',
-                    filter=Q(enrollments__status='placed')
-                )
-            )
-            .order_by('season__starts_on', 'day', 'starts_at', 'name')
-        )
-
-        published_groups = [
-            g for g in published_groups
-            if (g.season_id, g.course_id) in open_pairs
-        ]
+        published_groups = [o for o in SeasonCourseOffering.objects.select_related('season', 'course') if o.accepts_applications()]
     return render(request, "website/" + ("phv" if page_key == "phv" else "courses") + ".html", {
         "section": page_key, "copy": copy, "photo": photo, "published_groups": published_groups,
         "feature": SitePage.objects.filter(is_published=True, slug="phv-knpv").first() if page_key == "phv" else None,
@@ -389,7 +363,7 @@ def page(request, slug):
     ).exclude(pk=item.pk)[:3] if slug in TRAINING_SLUGS else []
     from apps.planning.models import TrainingGroup, Season, SeasonCourseOffering
     from django.db.models import Count
-    offerings = [o for o in SeasonCourseOffering.objects.filter(course=item).select_related('season') if o.approval_valid() and o.season.status != Season.Status.CLOSED]
+    offerings = [o for o in SeasonCourseOffering.objects.filter(course=item).select_related('season') if o.accepts_applications()]
     open_offerings = [o for o in offerings if o.accepts_applications()]
     open_season_ids = [o.season_id for o in open_offerings]
     published_groups = (TrainingGroup.objects.filter(course=item, season_id__in=open_season_ids)
@@ -399,7 +373,7 @@ def page(request, slug):
     upcoming_open = upcoming_offering.accepts_applications() if upcoming_offering else False
     return render(
         request, "website/page.html",
-        {"page": item, "related_pages": related, "published_groups": published_groups, "upcoming_offering": upcoming_offering, "upcoming_open": upcoming_open, "is_course_page": _managed_course_queryset().filter(pk=item.pk).exists()},
+        {"page": item, "related_pages": related, "published_groups": open_offerings, "upcoming_offering": upcoming_offering, "upcoming_open": upcoming_open, "is_course_page": _managed_course_queryset().filter(pk=item.pk).exists()},
     )
 
 

@@ -367,7 +367,7 @@ class SeasonCourseOffering(models.Model):
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_course_offerings')
     approved_at = models.DateTimeField(null=True, blank=True)
     approval_signature = models.CharField(max_length=64, blank=True)
-    registration_open = models.BooleanField('Inschrijving open', default=False)
+    registration_open = models.BooleanField('Toon op website', default=False)
     registration_opens_at = models.DateTimeField(null=True, blank=True)
     registration_closes_at = models.DateTimeField(null=True, blank=True)
     waiting_list_enabled = models.BooleanField('Wachtlijst toestaan', default=True)
@@ -425,15 +425,10 @@ class SeasonCourseOffering(models.Model):
                 and not snapshot['issues'] and (not snapshot['uncovered'] or (self.coverage_override and bool(self.override_reason.strip()))))
 
     def accepts_applications(self, now=None):
-        from django.utils import timezone
-        now = now or timezone.now()
-        if not self.registration_open or not self.approval_valid():
-            return False
-        if self.registration_opens_at and now < self.registration_opens_at:
-            return False
-        if self.registration_closes_at and now >= self.registration_closes_at:
-            return False
-        return True
+        return (self.registration_open and self.course.is_published
+                and self.season.status != Season.Status.CLOSED
+                and TrainingGroup.objects.filter(season=self.season, course=self.course,
+                    execution_status='planned').exists())
 
 
 class LessonRecord(models.Model):

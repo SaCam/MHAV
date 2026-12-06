@@ -69,7 +69,7 @@
             <p class="gd-muted">Hoofdinstructeur: <strong>{% if group.trainer %}{{ group.trainer.get_full_name|default:group.trainer.email }}{% else %}Nog niet toegewezen{% endif %}</strong></p>
             <div class="gd-actions">
                 <a class="button button-primary" href="{% url 'planning:group_edit' group.pk %}">Lesgroep bewerken</a>
-                {% if group.planning_locked_at and group.execution_status == 'planned' and placed_count < group.capacity %}<a class="button button-outline" href="{% url 'planning:finance_fill_vacancy' group.pk %}">Vrije plek aanvullen</a>{% endif %}
+                {% if group.execution_status == 'planned' and placed_count < group.capacity %}<a class="button button-outline" href="{% url 'planning:finance_fill_vacancy' group.pk %}">Vrije plek aanvullen</a>{% endif %}
             </div>
         </div>
         <div class="gd-stats" aria-label="Overzicht lesgroep">

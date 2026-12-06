@@ -174,7 +174,7 @@ def beheer_users(request):
     status = request.GET.get('status', 'all')
     if role not in ('all', 'member', 'trainer', 'member_trainer', 'no_role'):
         role = 'all'
-    if status not in ('all', 'active', 'inactive'):
+    if status not in ('all', 'active', 'inactive', 'unclaimed', 'claimed'):
         status = 'all'
 
     User = get_user_model()
@@ -200,6 +200,11 @@ def beheer_users(request):
         users = users.filter(is_active=True)
     elif status == 'inactive':
         users = users.filter(is_active=False)
+
+    elif status == 'unclaimed':
+        users = users.filter(password__startswith='!')
+    elif status == 'claimed':
+        users = users.exclude(password__startswith='!')
 
     page = Paginator(users, 25).get_page(request.GET.get('page'))
     return render(request, 'accounts/beheer_users.html', {

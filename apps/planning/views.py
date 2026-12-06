@@ -288,24 +288,13 @@ def public_application(request, on_behalf=False):
         course = form.fields['course'].queryset.filter(pk=int(selected_course)).first()
         if course:
             form.initial['course'] = course.pk
-    groups = _offered_times(selected_season, selected_course) if (selected_season and str(selected_season).isdigit() and selected_course and str(selected_course).isdigit()) else []
-    preferences = {}
-    preference_error = ''
     if request.method == 'POST' and form.is_valid():
-        for group in groups:
-            key = f'time_{group.pk}'
-            choice = request.POST.get(key, '')
-            if choice and choice not in ('ok','preferred','unavailable'):
-                preference_error = 'Ongeldige beschikbaarheidskeuze.'
-                break
-            if choice:
-                preferences[str(group.pk)] = choice
-        if not preference_error:
+        if True:
             with transaction.atomic():
                 application = form.save(commit=False)
                 application.requested_season = application.season if application.start_preference == CourseApplication.StartPreference.SPECIFIC else None
                 application.privacy_accepted_at = timezone.now()
-                application.time_preferences = preferences
+                application.time_preferences = {}
                 application.submission_source = 'admin' if on_behalf else ('member' if request.user.is_authenticated else 'guest')
                 if on_behalf:
                     application.status = CourseApplication.Status.PENDING_CONFIRMATION
@@ -338,11 +327,11 @@ def public_application(request, on_behalf=False):
     import json
     from .models import SeasonCourseOffering
     open_pairs = [[o.season_id, o.course_id] for o in SeasonCourseOffering.objects.select_related('season', 'course') if o.accepts_applications()]
-    visible_groups = _offered_times(selected_season, selected_course) if selected_season and selected_course else []
+    visible_groups = []
     return render(request, 'planning/application_form.html', {'form': form, 'groups': visible_groups,
         'open_pairs_json': json.dumps(open_pairs),
         'posted_preferences': request.POST if request.method == 'POST' else {},
-        'preference_error': preference_error, 'on_behalf': on_behalf})
+        'on_behalf': on_behalf})
 
 
 def application_thanks(request):
@@ -509,13 +498,11 @@ def application_list(request):
     season_filter = request.GET.get('season', '')
     course_filter = request.GET.get('course', '')
     search = request.GET.get('q', '').strip()
-    applications = CourseApplication.objects.select_related('course', 'season', 'proposed_group', 'linked_enrollment__group__season', 'linked_enrollment__group__course')
+    applications = CourseApplication.objects.select_related('course', 'season', 'proposed_group', 'linked_enrollment__group__season', 'linked_enrollment__group__course', 'payment')
     if status == 'open':
         applications = applications.exclude(status__in=[CourseApplication.Status.PENDING_CONFIRMATION, CourseApplication.Status.DECLINED]).filter(linked_enrollment__isnull=True).exclude(status__in=[CourseApplication.Status.PROCESSED, CourseApplication.Status.REJECTED, CourseApplication.Status.WAITLIST])
     elif status == 'pending_confirmation':
-        applications = applications.filter(status=CourseApplication.Status.PENDING_CONFIRMATION)
-    elif status == 'pending_confirmation':
-        applications = applications.filter(status=CourseApplication.Status.PENDING_CONFIRMATION)
+        applications = applications.filter(Q(email_verified_at__isnull=True) | Q(participant_confirmed_at__isnull=True)).exclude(status__in=[CourseApplication.Status.DECLINED, CourseApplication.Status.PROCESSED, CourseApplication.Status.REJECTED])
     elif status == 'draft':
         applications = applications.filter(proposed_group__isnull=False, linked_enrollment__isnull=True)
     elif status == 'unplanned':
@@ -528,6 +515,8 @@ def application_list(request):
     elif status in CourseApplication.Status.values:
         applications = applications.filter(status=status)
 
+    if status in ('open', 'draft', 'unplanned'):
+        applications = applications.filter(email_verified_at__isnull=False, participant_confirmed_at__isnull=False)
     if season_filter == 'open':
         applications = applications.filter(season__isnull=True)
     elif season_filter.isdecimal():
@@ -554,6 +543,7 @@ def application_list(request):
         by_pair[(group.season_id, group.course_id)].append(group)
     for application in items:
         application.open_application = application.season_id is None
+        application.is_cancelled = bool((application.linked_enrollment_id and application.linked_enrollment.status == Enrollment.Status.CANCELLED) or getattr(getattr(application, 'payment', None), 'cancelled_at', None))
         application.planning_state = ('Wacht op bevestiging cursist' if application.status == CourseApplication.Status.PENDING_CONFIRMATION else 'Afgewezen door cursist' if application.status == CourseApplication.Status.DECLINED else 'Verwerkt' if application.linked_enrollment_id else 'Afgehandeld' if application.status in (CourseApplication.Status.REJECTED, CourseApplication.Status.WAITLIST) else 'Voorlopig gepland' if application.proposed_group_id else 'Te plannen')
         application.group_options = []
         if application.linked_enrollment_id or application.status in (CourseApplication.Status.PENDING_CONFIRMATION, CourseApplication.Status.DECLINED, CourseApplication.Status.PROCESSED, CourseApplication.Status.REJECTED, CourseApplication.Status.WAITLIST):
@@ -566,13 +556,13 @@ def application_list(request):
                 'concept': concept_counts.get(group.pk, 0),
                 'capacity': group.capacity,
                 'free': max(0, group.capacity - group.placed_count - concept_counts.get(group.pk, 0)),
-                'available': group.execution_status == 'planned' and group.placed_count + concept_counts.get(group.pk, 0) < group.capacity and not group.planning_locked_at,
+                'available': group.execution_status == 'planned' and group.placed_count + concept_counts.get(group.pk, 0) < group.capacity,
             })
         application.preferred_available = any(o['preference'] == 'preferred' and o['available'] for o in application.group_options)
         application.has_preference = any(o['preference'] == 'preferred' for o in application.group_options)
     return render(request, 'planning/applications.html', {
         'applications': items, 'total': total,
-        'statuses': [('open', 'Openstaande aanmeldingen'), ('pending_confirmation', 'Wacht op bevestiging cursist'), ('declined', 'Afgewezen door cursist'), ('pending_confirmation', 'Wacht op bevestiging cursist'), ('declined', 'Afgewezen door cursist'), ('unplanned', 'Te plannen'), ('draft', 'Voorlopig gepland'), ('processed', 'Verwerkt'), ('handled', 'Afgehandeld'), ('waitlist', 'Wachtlijst'), ('rejected', 'Niet geplaatst / ingetrokken')],
+        'statuses': [('open', 'Openstaande aanmeldingen'), ('pending_confirmation', 'Wacht op bevestiging cursist'), ('declined', 'Afgewezen door cursist'), ('unplanned', 'Te plannen'), ('draft', 'Voorlopig gepland'), ('processed', 'Verwerkt'), ('handled', 'Afgehandeld'), ('waitlist', 'Wachtlijst'), ('rejected', 'Niet geplaatst / ingetrokken')],
         'current_status': status, 'current_season': season_filter, 'current_course': course_filter, 'search_query': search,
         'seasons': Season.objects.all().order_by('-starts_on'),
         'courses': SitePage.objects.filter(course_applications__isnull=False).distinct().order_by('title'),
@@ -640,7 +630,6 @@ def application_detail(request, pk):
     groups = (TrainingGroup.objects.filter(
         course=application.course,
         season__status__in=[Season.Status.DRAFT, Season.Status.ACTIVE],
-        planning_locked_at__isnull=True,
         execution_status='planned',
     ).select_related('season').order_by('season__starts_on', 'day', 'starts_at', 'pk')
               if application.course_id else TrainingGroup.objects.none())
@@ -652,7 +641,10 @@ def application_detail(request, pk):
     can_reopen = application.status in (CourseApplication.Status.WAITLIST, CourseApplication.Status.REJECTED) and not application.linked_enrollment_id
     placement_group = (application.linked_enrollment.group if application.linked_enrollment_id
                        else application.proposed_group)
-    if application.linked_enrollment_id:
+    if application.linked_enrollment_id and application.linked_enrollment.status == 'cancelled':
+        placement_state = 'geannuleerd'
+        placement_group = None
+    elif application.linked_enrollment_id:
         placement_state = 'definitief'
     elif application.proposed_group_id:
         placement_state = 'concept'
@@ -660,7 +652,7 @@ def application_detail(request, pk):
         placement_state = 'wachtlijst'
     else:
         placement_state = 'niet_ingedeeld'
-    placement_group_approved = bool(placement_group and placement_group.planning_locked_at)
+    placement_group_approved = bool(placement_group)
     can_change_draft = (
         not application.linked_enrollment_id
         and application.status not in (
@@ -670,7 +662,6 @@ def application_detail(request, pk):
             CourseApplication.Status.REJECTED,
             CourseApplication.Status.WAITLIST,
         )
-        and not (application.proposed_group_id and placement_group_approved)
     )
     needs_season_consent = bool(
         application.proposed_group_id
@@ -815,307 +806,82 @@ def season_course_offerings(request, pk):
     from apps.website.views import TRAINING_SLUGS
     from django.db import transaction
     season = get_object_or_404(Season, pk=pk)
-    courses = SitePage.objects.filter(Q(slug__in=TRAINING_SLUGS) | Q(slug__startswith='cursus-')).exclude(slug='phv-knpv').filter(is_published=True).order_by('title')
+    courses = SitePage.objects.filter(Q(slug__in=TRAINING_SLUGS) | Q(slug__startswith='cursus-')).exclude(slug='phv-knpv').filter(is_published=True, pk__in=TrainingGroup.objects.filter(season=season).values('course_id')).order_by('title')
     offerings = {o.course_id: o for o in SeasonCourseOffering.objects.filter(season=season).select_related('course')}
     if request.method == 'POST':
         course = get_object_or_404(courses, pk=request.POST.get('course_id'))
         action = request.POST.get('action')
         with transaction.atomic():
             offering, _ = SeasonCourseOffering.objects.select_for_update().get_or_create(season=season, course=course)
-            snapshot = offering.planning_snapshot()
-            if action == 'approve':
-                reason = request.POST.get('override_reason', '').strip()
-                override = bool(snapshot['uncovered'])
-                if snapshot['issues']:
-                    messages.error(request, 'Publicatie geblokkeerd: los eerst de verplichte planningspunten op.')
-                elif override and not reason:
-                    messages.error(request, 'Vul een reden in voor de ontbrekende instructeursdekking.')
-                else:
-                    offering.approved = True
-                    offering.coverage_override = override
-                    offering.override_reason = reason if override else ''
-                    offering.approved_by = request.user
-                    offering.approved_at = timezone.now()
-                    offering.approval_signature = snapshot['signature']
-                    offering.save()
-                    messages.success(request, 'Cursusplanning goedgekeurd.')
-            elif action == 'open':
-                if offering.approval_valid(snapshot):
-                    offering.registration_open = True
-                    offering.save(update_fields=['registration_open'])
-                    messages.success(request, 'Inschrijving geopend.')
-                else:
-                    messages.error(request, 'Goedkeuring ontbreekt of de planning is na goedkeuring gewijzigd.')
-            elif action == 'close':
-                offering.registration_open = False
+            if action == 'visibility':
+                offering.registration_open = request.POST.get('show_on_website') == 'yes'
                 offering.save(update_fields=['registration_open'])
-                messages.success(request, 'Inschrijving gesloten.')
-            elif action == 'revoke':
-                # Published course approval is a prerequisite for registration. Never
-                # revoke it after the group has acquired definitive enrollments.
-                definitive = Enrollment.objects.filter(
-                    group__season=season, group__course=course,
-                    status=Enrollment.Status.PLACED,
-                ).exists()
-                if definitive:
-                    messages.error(request, 'Goedkeuring intrekken is niet toegestaan: deze cursus heeft definitieve inschrijvingen. Sluit zo nodig alleen de inschrijving; bestaande deelnemers blijven behouden.')
-                else:
-                    offering.approved = False
-                    offering.registration_open = False
-                    offering.save(update_fields=['approved', 'registration_open'])
-                    messages.success(request, 'Goedkeuring ingetrokken. Bestaande conceptaanmeldingen blijven behouden.')
+                messages.success(request, 'Zichtbaarheid opgeslagen.')
         return redirect('planning:season_course_offerings', pk=pk)
     rows = []
     for course in courses:
         offering = offerings.get(course.pk) or SeasonCourseOffering(season=season, course=course)
         snapshot = offering.planning_snapshot()
         rows.append({'course': course, 'offering': offering, 'snapshot': snapshot,
-                     'valid': offering.approval_valid(snapshot), 'open': offering.accepts_applications()})
+                     'open': offering.accepts_applications()})
     return render(request, 'planning/season_course_offerings.html', {'season': season, 'rows': rows})
 
 
 @require_POST
 @user_passes_test(is_planner, login_url='accounts:login')
 def application_plan_action(request):
-    """Clear drafts or approve/lock a whole season or one lesson group."""
-    from django.db import transaction
-    from django.utils import timezone
-    from django.urls import reverse
-    from urllib.parse import urlencode
-    action = request.POST.get('action')
-    season_raw = request.POST.get('season', '')
-    group_raw = request.POST.get('group', '')
-    if action not in ('clear', 'approve', 'unlock', 'finalize') or not season_raw.isdecimal():
-        messages.error(request, 'Kies een seizoen en een geldige actie.')
-        return redirect('planning:application_plan_review')
-    season = get_object_or_404(Season, pk=int(season_raw))
-    if group_raw and not group_raw.isdecimal():
-        messages.error(request, 'Ongeldige lesgroep.')
-        return redirect('planning:application_plan_review')
-    group_id = int(group_raw) if group_raw else None
-    destination = reverse('planning:application_plan_review') + '?' + urlencode({'season': season.pk})
-    with transaction.atomic():
-        groups_qs = TrainingGroup.objects.select_for_update().filter(season=season).order_by('pk')
-        if group_id is not None:
-            groups_qs = groups_qs.filter(pk=group_id)
-        groups = list(groups_qs)
-        if not groups:
-            messages.error(request, 'Geen lesgroepen gevonden binnen de gekozen selectie.')
-            return redirect(destination)
-        ids = [g.pk for g in groups]
-        if any(g.execution_status != 'planned' for g in groups):
-            messages.error(request, 'De selectie bevat gestarte of afgesloten lesgroepen. Gebruik Cursusuitvoering; de planning is niet gewijzigd.')
-            return redirect(destination)
-        if action == 'unlock':
-            if not request.user.is_superuser and not request.user.has_perm('planning.change_traininggroup'):
-                messages.error(request, 'Alleen bevoegde beheerders mogen een planning ontgrendelen.')
-                return redirect(destination)
-            # A finalized group cannot be reopened via the concept-planning workflow.
-            finalized_ids = list(Enrollment.objects.filter(group_id__in=ids, status=Enrollment.Status.PLACED).values_list('group_id', flat=True).distinct())
-            if finalized_ids:
-                messages.error(request, 'Ontgrendelen geweigerd: deze selectie bevat lesgroepen met definitieve inschrijvingen. Wijzig deze via de inschrijvingsadministratie.')
-                return redirect(destination)
-            changed = TrainingGroup.objects.filter(pk__in=ids, planning_locked_at__isnull=False).update(planning_locked_at=None, planning_locked_by=None)
-            messages.success(request, f'{changed} lesgroep(en) ontgrendeld. Definitieve inschrijvingen blijven behouden.')
-        elif action == 'finalize':
-            from .finalization import inspect_application, resolve_identity
-            selected = list(CourseApplication.objects.select_for_update(of=('self',)).filter(proposed_group_id__in=ids, linked_enrollment__isnull=True).select_related('linked_combination__dog', 'proposed_group').order_by('created_at','pk'))
-            if any(not g.planning_locked_at for g in groups if any(a.proposed_group_id == g.pk for a in selected)):
-                messages.error(request, 'Keur de conceptplanning eerst goed voordat je inschrijvingen definitief verwerkt.')
-                return redirect(destination)
-            preview = []
-            for app in selected:
-                problem = inspect_application(app, app.proposed_group)
-                preview.append({'app': app, 'problem': problem})
-            if request.POST.get('confirm_finalization') != 'yes':
-                return render(request, 'planning/finalization_preview.html', {
-                    'season':season, 'scope_group':groups[0] if group_id else None,
-                    'preview':preview, 'ready':sum(not row['problem'] for row in preview),
-                    'blocked':sum(bool(row['problem']) for row in preview),
-                })
-            completed = 0
-            problems = []
-            from django.db import transaction as db_transaction
-            for row in preview:
-                app = row['app']
-                if row['problem']:
-                    problems.append(f'#{app.pk}: {row["problem"]}')
-                    continue
-                try:
-                    with db_transaction.atomic():
-                        # Recheck under the write transaction; preview alone is not authorization.
-                        from .finalization import inspect_application
-                        problem = inspect_application(app, app.proposed_group)
-                        if problem:
-                            raise ValueError(problem)
-                        user,dog,combo,problem=resolve_identity(app,create=True)
-                        if problem:raise ValueError(problem)
-                        g=app.proposed_group
-                        used=Enrollment.objects.filter(group=g,status=Enrollment.Status.PLACED).count()
-                        over=used>=g.capacity
-                        if over and not app.capacity_override_by_id:
-                            raise ValueError('Capaciteit bereikt zonder toestemming')
-                        if Enrollment.objects.filter(group=g,combination=combo).exists():
-                            raise ValueError('Combinatie is al ingeschreven in deze groep')
-                        enrollment=Enrollment(group=g,combination=combo,status=Enrollment.Status.PLACED,
-                            capacity_override_by_id=app.capacity_override_by_id if over else None,
-                            capacity_override_at=app.capacity_override_at if over else None)
-                        enrollment.full_clean()
-                        enrollment.save()
-                        app.user=user
-                        app.linked_combination=combo
-                        app.linked_enrollment=enrollment
-                        app.proposed_group=None
-                        app.status=CourseApplication.Status.PROCESSED
-                        app.save(update_fields=[
-                            'user', 'linked_combination', 'linked_enrollment',
-                            'proposed_group', 'status', 'updated_at',
-                        ])
-                        from .payments import ensure_payment, send_payment_request
-                        payment = ensure_payment(app)
-                        send_payment_request(request, app, g, payment)
-                    completed+=1
-                except (ValueError, ValidationError) as exc:
-                    problems.append(f'#{app.pk}: {exc}')
-            messages.success(request, f'{completed} aanvraag/aanvragen definitief verwerkt. Betalingsverzoeken zijn ingepland voor verzending.')
-            if problems:
-                messages.warning(request, f'{len(problems)} niet verwerkt: ' + '; '.join(problems[:12]))
-        elif action == 'clear':
-            if any(g.planning_locked_at for g in groups):
-                messages.error(request, 'Deze selectie bevat goedgekeurde lesgroepen. Ontgrendel deze eerst; er is niets gewist.')
-                return redirect(destination)
-            # Only drafts, never confirmed enrollments or processed applications.
-            drafts = CourseApplication.objects.select_for_update().filter(proposed_group_id__in=ids, linked_enrollment__isnull=True)
-            clear_mode = request.POST.get('clear_mode', 'automatic')
-            if clear_mode not in ('automatic', 'all'):
-                messages.error(request, 'Ongeldige wisoptie.')
-                return redirect(destination)
-            if clear_mode == 'automatic':
-                drafts = drafts.filter(placement_source='automatic')
-            cleared = drafts.update(proposed_group=None, placement_source='legacy', capacity_override_by=None, capacity_override_at=None, updated_at=timezone.now())
-            messages.success(request, f'{cleared} conceptplaatsingen gewist ({"alleen automatisch" if clear_mode == "automatic" else "alle conceptplaatsingen"}). Definitieve inschrijvingen blijven behouden.')
-        else:
-            if season.status == Season.Status.CLOSED:
-                messages.error(request, 'Een afgesloten seizoen kan niet worden goedgekeurd.')
-                return redirect(destination)
-            if any(g.planning_locked_at for g in groups):
-                messages.error(request, 'Een of meer lesgroepen zijn al goedgekeurd. Er is niets gewijzigd.')
-                return redirect(destination)
-            # Automatic planning enforces capacity. Administrators may explicitly
-            # authorize an over-capacity concept allocation during approval.
-            for g in groups:
-                draft_apps = list(CourseApplication.objects.select_for_update().filter(
-                    proposed_group=g, linked_enrollment__isnull=True
-                ).order_by('created_at', 'pk'))
-                occupied = Enrollment.objects.filter(
-                    group=g, status=Enrollment.Status.PLACED
-                ).count()
-                excess = max(0, occupied + len(draft_apps) - g.capacity)
-                if excess and request.POST.get('allow_over_capacity') != 'yes':
-                    messages.error(request, (
-                        f'{g.name}: {occupied + len(draft_apps)}/{g.capacity} plaatsen. '
-                        'Vink ‘Capaciteitsoverschrijding toestaan’ aan en keur opnieuw goed.'
-                    ))
-                    return redirect(destination)
-                # Mark only the positions exceeding capacity as approved exceptions.
-                # Preserve existing overrides already granted during manual placement.
-                available = max(0, g.capacity - occupied)
-                for app in draft_apps[available:]:
-                    if not app.capacity_override_by_id:
-                        app.capacity_override_by = request.user
-                        app.capacity_override_at = timezone.now()
-                        app.save(update_fields=['capacity_override_by', 'capacity_override_at', 'updated_at'])
-            # Only approval claims an open application for this season. Draft
-            # generation/clearing never mutates the applicant's season.
-            open_approved = CourseApplication.objects.filter(
-                proposed_group_id__in=ids, season__isnull=True,
-                linked_enrollment__isnull=True,
-            ).update(season=season, updated_at=timezone.now())
-            now = timezone.now()
-            TrainingGroup.objects.filter(pk__in=ids).update(planning_locked_at=now, planning_locked_by=request.user)
-            messages.success(request, f'{len(groups)} lesgroep(en) goedgekeurd en vergrendeld; {open_approved} open aanmelding(en) aan dit seizoen gekoppeld. Inschrijvingen zijn nog niet definitief verwerkt.')
-    return redirect(destination)
+    messages.error(request, 'Deze functie is vervangen door handmatige plaatsing.')
+    return redirect('planning:application_plan_review')
 
 
 @require_POST
 @user_passes_test(is_planner, login_url='accounts:login')
 def application_auto_plan(request):
-    from django.db import transaction
-    from .application_planning import generate_proposals
-    season_raw = request.POST.get('season', '').strip()
-    course_raw = request.POST.get('course', '').strip()
-    if not season_raw.isdecimal():
-        messages.error(request, 'Selecteer eerst een seizoen voor automatisch plannen.')
-        return redirect('planning:application_plan_review')
-    season = get_object_or_404(Season, pk=int(season_raw))
-    course_id = None
-    if course_raw:
-        if not course_raw.isdecimal():
-            messages.error(request, 'Ongeldige cursusselectie.')
-            return redirect('planning:application_plan_review')
-        from apps.website.models import SitePage
-        course_id = get_object_or_404(SitePage, pk=int(course_raw)).pk
-    with transaction.atomic():
-        placed, unplaced = generate_proposals(season_id=season.pk, course_id=course_id)
-    messages.success(request, f'{placed} voorlopige plaatsingen gemaakt; {unplaced} aanvragen zonder passend lesmoment. Open aanmeldingen zijn voorstellen zonder bevestigde tijdsvoorkeur: controleer deze vóór goedkeuring.')
-    from django.urls import reverse
-    from urllib.parse import urlencode
-    query = {'season': season.pk}
-    if course_id is not None:
-        query['course'] = course_id
-    return redirect(reverse('planning:application_plan_review') + '?' + urlencode(query))
+    messages.error(request, 'Deze functie is vervangen door handmatige plaatsing.')
+    return redirect('planning:application_plan_review')
 
 
 @user_passes_test(is_planner, login_url='accounts:login')
 def application_plan_review(request):
     from .planning_insights import build_insights
     from apps.website.models import SitePage
-    season_filter = request.GET.get('season', '')
-    course_filter = request.GET.get('course', '')
-    outcome_filter = request.GET.get('outcome', '')
+    season = request.GET.get('season', '')
+    course = request.GET.get('course', '')
     phase = request.GET.get('phase', 'planning')
-    if phase not in ('planning', 'active', 'history', 'all'):
+    if phase not in ('planning', 'active', 'history'):
         phase = 'planning'
-    season_id = int(season_filter) if season_filter.isdecimal() else None
-    course_id = int(course_filter) if course_filter.isdecimal() else None
-    insights = build_insights(season_id=season_id, course_id=course_id, phase=phase)
-    # Build a nested season → course → group → participant view, retaining FIFO order.
-    from collections import defaultdict
-    tree = {}
-    for capacity in insights['capacity_rows']:
-        group = capacity['group']
-        season_node = tree.setdefault(group.season_id, {'season': group.season, 'courses': {}})
-        course_node = season_node['courses'].setdefault(group.course_id, {'name': group.course_title, 'groups': []})
-        capacity['participants'] = []
-        course_node['groups'].append(capacity)
-    waiting = defaultdict(list)
-    for item in insights['rows']:
-        group = item.planned_group_display
-        if group:
-            for capacity in insights['capacity_rows']:
-                if capacity['group'].pk == group.pk:
-                    capacity['participants'].append(item)
-                    break
-        else:
-            waiting[item.season_id if item.season_id is not None else (season_id if season_id is not None else None)].append(item)
-    season_tree = []
-    for season_id, node in tree.items():
-        season_tree.append({'season': node['season'], 'courses': list(node['courses'].values()), 'waiting': waiting.pop(season_id, [])})
-    for season_id, items in waiting.items():
-        if season_id is None:
-            continue  # Open applications without a selected season are shown when a season is selected.
-        season = Season.objects.filter(pk=season_id).first()
-        season_tree.append({'season': season, 'courses': [], 'waiting': items})
-    rows = insights['rows']
-    if outcome_filter in ('preferred', 'alternative', 'unplaced', 'check', 'confirmed'):
-        rows = [item for item in rows if item.quality_outcome == outcome_filter]
+    data = build_insights(season_id=int(season) if season.isdecimal() else None,
+                          course_id=int(course) if course.isdecimal() else None, phase=phase)
+    groups = data['capacity_rows']
+    waiting = []
+    for row in groups:
+        row['participants'] = []
+    for app in data['rows']:
+        payment = getattr(app, 'payment', None)
+        app.payment_request_retry = bool(phase == 'planning' and payment and payment.status == 'pending' and not payment.cancelled_at and payment.events.filter(action='request_failed').exists() and not payment.events.filter(action='request_sent').exists())
+        app.board_groups = [r['group'] for r in groups if r['group'].course_id == app.course_id
+                            and (app.season_id is None or r['group'].season_id == app.season_id)
+                            and r['group'].execution_status == 'planned' and r['group'].season.status != Season.Status.CLOSED]
+        if app.planned_group_display:
+            for row in groups:
+                if row['group'].pk == app.planned_group_display.pk:
+                    row['participants'].append(app)
+        elif phase == 'planning':
+            waiting.append(app)
     return render(request, 'planning/application_plan_review.html', {
-        **insights, 'current_phase': phase, 'season_tree': season_tree, 'applications': rows, 'current_season': season_filter,
-        'current_course': course_filter, 'current_outcome': outcome_filter,
-        'seasons': Season.objects.all().order_by('-starts_on'),
-        'courses': SitePage.objects.filter(course_applications__isnull=False).distinct().order_by('title'),
-        'action_groups': TrainingGroup.objects.select_related('season').order_by('season__starts_on', 'name'),
+        'capacity_rows': groups, 'waiting': waiting, 'current_phase': phase,
+        'current_season': season, 'current_course': course,
+        'seasons': Season.objects.order_by('-starts_on'),
+        'courses': SitePage.objects.filter(Q(course_applications__isnull=False) | Q(pk__in=TrainingGroup.objects.values('course_id'))).distinct().order_by('title'),
     })
+
+
+def _placement_return(request, pk):
+    if request.POST.get('board') == '1':
+        from urllib.parse import urlencode
+        params = {k: request.POST.get(k, '') for k in ('season', 'course', 'phase')}
+        return redirect(reverse('planning:application_plan_review') + '?' + urlencode(params))
+    return redirect('planning:application_detail', pk=pk)
 
 
 
@@ -1233,13 +999,16 @@ def application_assign(request, pk):
         application = get_object_or_404(CourseApplication.objects.select_for_update(), pk=pk)
         if application.status in (CourseApplication.Status.PENDING_CONFIRMATION, CourseApplication.Status.DECLINED):
             messages.error(request, 'De cursist heeft deze aanmelding nog niet bevestigd of heeft deze afgewezen.')
-            return redirect('planning:application_detail', pk=pk)
-        if application.proposed_group_id and TrainingGroup.objects.filter(pk=application.proposed_group_id, planning_locked_at__isnull=False).exists():
-            messages.error(request, 'Deze conceptplaatsing is goedgekeurd en vergrendeld.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         if application.linked_enrollment_id or application.status in (CourseApplication.Status.PENDING_CONFIRMATION, CourseApplication.Status.DECLINED, CourseApplication.Status.PROCESSED, CourseApplication.Status.REJECTED, CourseApplication.Status.WAITLIST):
             messages.error(request, 'Deze aanvraag kan niet meer voorlopig worden gepland.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
+        if not application.email_verified_at or not application.participant_confirmed_at:
+            messages.error(request, 'De cursist moet eerst de aanmelding bevestigen.')
+            return _placement_return(request, pk)
+        if application.proposed_group_id and application.proposed_group.execution_status != 'planned':
+            messages.error(request, 'Deze lesgroep is al gestart of afgesloten.')
+            return _placement_return(request, pk)
         if not group_value:
             application.proposed_group = None
             application.placement_source = 'legacy'
@@ -1247,26 +1016,23 @@ def application_assign(request, pk):
             application.capacity_override_at = None
             application.save(update_fields=['proposed_group', 'placement_source', 'capacity_override_by', 'capacity_override_at', 'updated_at'])
             messages.success(request, 'Voorlopige plaatsing verwijderd.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         group = get_object_or_404(TrainingGroup.objects.select_for_update(), pk=group_value) if group_value.isdecimal() else None
         if not group or group.season.status not in (Season.Status.DRAFT, Season.Status.ACTIVE) or group.course_id != application.course_id:
             messages.error(request, 'Kies een beschikbare lesgroep die bij de cursus hoort.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         if group.execution_status != 'planned':
             messages.error(request, 'Deze lesgroep is al gestart of afgesloten; plaatsing is niet toegestaan.')
-            return redirect('planning:application_detail', pk=pk)
-        if group.planning_locked_at:
-            messages.error(request, 'Deze lesgroep is goedgekeurd en vergrendeld.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         if not manually_assignable_groups(application, [group]):
             messages.error(request, 'Deze lesgroep is niet beschikbaar voor handmatige conceptplaatsing.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         used = Enrollment.objects.filter(group=group, status=Enrollment.Status.PLACED).count()
         drafts = CourseApplication.objects.filter(proposed_group=group, linked_enrollment__isnull=True).exclude(pk=application.pk).count()
         over_capacity = used + drafts >= group.capacity
         if over_capacity and request.POST.get('capacity_override') != 'yes':
             messages.error(request, 'Deze groep is vol. Bevestig expliciet een capaciteitsuitzondering om toch te plaatsen.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         from django.utils import timezone
         # Flexible applicants may be assigned directly to another season.
         # Specific-season applicants can be drafted there, but final
@@ -1290,53 +1056,58 @@ def application_assign(request, pk):
         messages.warning(request, 'Conceptplaatsing opgeslagen. Voor definitieve plaatsing in dit andere seizoen moet de cursist eerst akkoord geven via de actie Ander seizoen voorstellen.')
     else:
         messages.success(request, 'Voorlopige plaatsing opgeslagen; nog niet verwerkt.')
-    return redirect('planning:application_detail', pk=pk)
+    return _placement_return(request, pk)
 
 
 @require_POST
 @user_passes_test(is_planner, login_url='accounts:login')
 def application_confirm(request, pk):
+    if request.POST.get('board') != '1':
+        messages.error(request, 'Verstuur betaalverzoeken via het planningsdashboard.')
+        return redirect('planning:application_plan_review')
     from django.db import transaction
     with transaction.atomic():
-        application = get_object_or_404(CourseApplication.objects.select_for_update().select_related('proposed_group'), pk=pk)
+        application = get_object_or_404(CourseApplication.objects.select_for_update(), pk=pk)
+        if application.linked_enrollment_id:
+            payment = getattr(application, 'payment', None)
+            if payment and payment.status == 'pending' and not payment.cancelled_at and payment.events.filter(action='request_failed').exists() and not payment.events.filter(action='request_sent').exists():
+                _deliver_board_payment(request, application, application.linked_enrollment.group, payment)
+                return _placement_return(request, pk)
         if not application.email_verified_at or not application.participant_confirmed_at:
             messages.error(request, 'De cursist moet de aanmelding eerst bevestigen via e-mail of Mijn MHAV.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         if application.status in (CourseApplication.Status.PENDING_CONFIRMATION, CourseApplication.Status.DECLINED):
             messages.error(request, 'Deze aanmelding is nog niet bevestigd door de cursist.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         if application.linked_enrollment_id or application.status in (CourseApplication.Status.REJECTED, CourseApplication.Status.WAITLIST) or not application.proposed_group_id:
             messages.error(request, 'Deze aanvraag heeft geen bevestigbare conceptplaatsing.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         group = TrainingGroup.objects.select_for_update().get(pk=application.proposed_group_id)
         if group.execution_status != 'planned':
             messages.error(request, 'De cursus is gestart of afgesloten; nieuwe inschrijvingen zijn geblokkeerd.')
-            return redirect('planning:application_detail', pk=pk)
-        if not group.planning_locked_at:
-            messages.error(request, 'Keur eerst de conceptplanning van deze lesgroep goed.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         if group.season.status == Season.Status.CLOSED or group.course_id != application.course_id or (application.season_id is not None and group.season_id != application.season_id):
             messages.error(request, 'Lesgroep en aanvraag komen niet meer overeen.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         if (application.start_preference == CourseApplication.StartPreference.SPECIFIC and
                 group.season_id != (application.requested_season_id or application.season_id) and
                 (application.alternative_accepted_at is None or application.alternative_season_id != group.season_id)):
             messages.error(request, 'De aanvrager heeft dit alternatieve seizoen nog niet geaccepteerd.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         over_capacity = Enrollment.objects.filter(group=group, status=Enrollment.Status.PLACED).count() >= group.capacity
         if over_capacity and not application.capacity_override_by_id:
             messages.error(request, 'Lesgroep is inmiddels vol. Geen geregistreerde capaciteitsuitzondering.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         from .payments import payment_price_problem
         price_problem = payment_price_problem(application, group)
         if price_problem:
             messages.error(request, price_problem)
-            return redirect('planning:finance_dashboard')
+            return _placement_return(request, pk)
         from .finalization import resolve_identity
         user, dog, combo, problem = resolve_identity(application, create=True)
         if problem or not combo:
             messages.error(request, problem or 'De geleider-hondcombinatie kon niet worden bepaald.')
-            return redirect('planning:application_detail', pk=pk)
+            return _placement_return(request, pk)
         enrollment, created = Enrollment.objects.get_or_create(
             group=group, combination=combo,
             defaults={'status': Enrollment.Status.PLACED,
@@ -1358,22 +1129,37 @@ def application_confirm(request, pk):
         ])
         from .payments import ensure_payment
         payment = ensure_payment(application)
-    if payment.amount_due is not None and payment.amount_due > 0:
-        from django.urls import reverse
-        from .stripe_views import guest_payment_signer
-        from .notifications import notify_after_commit
+    _deliver_board_payment(request, application, group, payment)
+    return _placement_return(request, pk)
+
+
+def _deliver_board_payment(request, application, group, payment):
+    from django.conf import settings
+    from django.core.mail import send_mail
+    from .models import RegistrationPaymentEvent
+    from .stripe_views import guest_payment_signer
+    from .payment_lifecycle import withdrawal_signer
+    import logging
+    try:
         token = guest_payment_signer().sign(str(application.pk))
         pay_url = request.build_absolute_uri(reverse('planning:stripe_guest_checkout', args=[token]))
-        notify_after_commit('MHAV - Betalingsverzoek cursus',
-            f'Beste {application.first_name},\n\nJe bent definitief geplaatst in {group.name}.\n'
+        decline_url = request.build_absolute_uri(reverse('planning:payment_decline', args=[withdrawal_signer().sign(str(application.pk))]))
+        sent = send_mail('MHAV - Betalingsverzoek cursus',
+            f'Beste {application.first_name},\n\nEr is een cursusplaats voor je gereserveerd in {group.name}. Je plaats wordt bevestigd na betaling.\n'
             f'Cursus: {application.course.title}\nBedrag: € {payment.amount_due:.2f}\n'
-            f'Betaal vóór: {payment.due_at:%d-%m-%Y}\n\n'
-            f'Betaal via deze persoonlijke link:\n{pay_url}\n\nMijn Hond Als Vriend',
-            [application.email])
-    from .notifications import placement_confirmed
-    placement_confirmed(application, group)
-    messages.success(request, 'Plaatsing bevestigd en aanvraag verwerkt.')
-    return redirect('planning:application_detail', pk=pk)
+            f'Betaal vóór: {payment.due_at:%d-%m-%Y}\n\nBetaal via: {pay_url}\n'
+            f'Cursusplaats afwijzen: {decline_url}\n\nMijn Hond Als Vriend',
+            settings.DEFAULT_FROM_EMAIL, [application.email], fail_silently=False)
+        if sent != 1:
+            raise RuntimeError('Email backend returned no sent message')
+    except Exception:
+        logging.getLogger(__name__).exception('Payment request failed for application %s', application.pk)
+        RegistrationPaymentEvent.objects.create(payment=payment, action='request_failed', actor=request.user, note='Verzending mislukt; opnieuw proberen via planning.')
+        messages.error(request, 'Betaalverzoek niet verzonden. Plaatsing is gereserveerd; probeer opnieuw via het planningsdashboard.')
+        return False
+    RegistrationPaymentEvent.objects.create(payment=payment, action='request_sent', actor=request.user, note='Betaalverzoek geaccepteerd door e-mailbackend.')
+    messages.success(request, 'Betaalverzoek verwerkt door de e-mailbackend. Plaatsing is vergrendeld.')
+    return True
 
 
 
