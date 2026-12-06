@@ -29,6 +29,11 @@
                 <h2>
                     Accountgegevens
                 </h2>
+                {% if not target.has_usable_password %}
+                    <p class="mhav-note"><strong>Nog niet geclaimd.</strong> Er is geen bruikbaar wachtwoord ingesteld. De gebruiker kan nog niet inloggen, ook als het account actief is.</p>
+                {% else %}
+                    <p class="mhav-note"><strong>Wachtwoord ingesteld.</strong> Inloggen is mogelijk als het account actief is.</p>
+                {% endif %}
                 <div class="mhav-fields">
                     {% for field in form %}
                         {% if field.name == 'first_name' or field.name == 'last_name' or field.name == 'email' %}

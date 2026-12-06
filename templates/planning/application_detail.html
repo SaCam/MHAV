@@ -86,7 +86,8 @@
 <div class="mhav-placement-overview">
   <div class="mhav-placement-top">
     <div><small>Huidige indeling</small><h3>{{ application.course.title|default:'Cursus nog niet gekozen' }}</h3></div>
-    {% if placement_state == 'definitief' %}<span class="mhav-state mhav-state-good">Definitief geplaatst</span>
+    {% if placement_state == 'geannuleerd' %}<span class="mhav-state">Geannuleerd</span>
+    {% elif placement_state == 'definitief' %}<span class="mhav-state mhav-state-good">Definitief geplaatst</span>
     {% elif placement_state == 'concept' %}<span class="mhav-state mhav-state-pending">Conceptplaatsing</span>
     {% elif placement_state == 'wachtlijst' %}<span class="mhav-state mhav-state-pending">Wachtlijst</span>
     {% else %}<span class="mhav-state">Niet ingedeeld</span>{% endif %}
@@ -96,10 +97,11 @@
     <div class="mhav-app-fact"><small>Hond</small><strong>{{ application.dog_name }}</strong></div>
     <div class="mhav-app-fact"><small>Seizoen</small><strong>{% if placement_group %}{{ placement_group.season.name }}{% else %}{{ application.season.name|default:'Nog niet toegewezen' }}{% endif %}</strong></div>
     <div class="mhav-app-fact"><small>Lesgroep</small><strong>{% if placement_group %}{{ placement_group.name }} — {{ placement_group.get_day_display }} {{ placement_group.starts_at|time:'H:i' }}{% else %}Nog geen lesgroep{% endif %}</strong></div>
-    <div class="mhav-app-fact"><small>Groepsplanning</small><strong>{% if placement_group %}{% if placement_group_approved %}Goedgekeurd{% else %}Concept / nog niet goedgekeurd{% endif %}{% else %}Niet van toepassing{% endif %}</strong></div>
     <div class="mhav-app-fact"><small>Aanmeldstatus</small><strong>{{ application.get_status_display }}</strong></div>
   </div>
-  {% if placement_state == 'concept' %}
+  {% if placement_state == 'geannuleerd' %}
+  <div class="mhav-app-note">De inschrijving is geannuleerd en de lesplaats is vrijgegeven. De oorspronkelijke inschrijving blijft bewaard voor de administratie.</div>
+  {% elif placement_state == 'concept' %}
   <div class="mhav-app-note">Deze cursist staat al als <strong>concept</strong> in Groepsindeling. De plaatsing is nog niet definitief en er is nog geen plaatsingsmail verzonden.</div>
   {% elif placement_state == 'definitief' %}
   <div class="mhav-app-note">De cursist is definitief ingeschreven. Wijzigingen aan een definitieve inschrijving moeten via het beheer van de lesgroep gebeuren; het formulier hieronder maakt geen tweede plaatsing aan.</div>
@@ -112,7 +114,9 @@
 <div class="mhav-app-warning">De cursist heeft deze aanmelding nog niet bevestigd of heeft deze afgewezen. Indelen is geblokkeerd.</div>
 {% endif %}
 
-{% if placement_state == 'definitief' %}
+{% if placement_state == 'geannuleerd' %}
+<p>Voor een nieuwe cursusplaats is een nieuwe aanmelding nodig.</p>
+{% elif placement_state == 'definitief' %}
 <h3>Vervolgactie</h3>
 <p>De definitieve lesgroep staat hierboven. Open de lesgroep voor het beheer van deelnemers en de cursusuitvoering.</p>
 {% if placement_group %}<a class="button button-outline" href="{% url 'planning:group_detail' placement_group.pk %}">Lesgroep bekijken</a>{% endif %}
@@ -132,10 +136,10 @@
   <label class="mhav-checkbox-line"><input type="checkbox" name="capacity_override" value="yes"> Capaciteitsuitzondering toestaan (wordt geregistreerd)</label>
   <button class="button button-primary" type="submit">{% if placement_state == 'concept' %}Conceptindeling wijzigen{% else %}Conceptplaatsing opslaan{% endif %}</button>
 </form>
-{% if not eligible_groups %}<div class="mhav-app-warning">Er zijn geen wijzigbare lesgroepen voor deze cursus. Een goedgekeurde/vergrendelde groep kan wel hierboven als bestaande indeling staan, maar kan niet meer via dit formulier worden aangepast.</div>{% endif %}
+{% if not eligible_groups %}<div class="mhav-app-warning">Er zijn geen wijzigbare lesgroepen voor deze cursus. </div>{% endif %}
 <div class="mhav-app-note"><strong>Gevolg:</strong> de cursist verschijnt als concept in Groepsindeling. Er wordt <strong>geen e-mail</strong> verstuurd. Een specifieke seizoensvoorkeur kan voor definitieve plaatsing nog akkoord van de cursist vereisen.</div>
 {% elif placement_state == 'concept' %}
-<div class="mhav-app-warning">De groepsplanning is al goedgekeurd en vergrendeld. Deze conceptindeling kun je hier niet meer wijzigen. Je kunt de plaatsing wel hieronder definitief verwerken als aan de voorwaarden is voldaan.</div>
+<div class="mhav-app-warning">Deze plaatsing kan niet meer worden gewijzigd.</div>
 {% endif %}
 
 {% if needs_season_consent %}
@@ -152,20 +156,7 @@
 </details>
 {% endif %}
 
-{% if placement_state == 'concept' %}
-<h3>Definitieve plaatsing</h3>
-{% if can_confirm_placement %}
-<p>De lesgroep is goedgekeurd en de vereiste seizoensinstemming is geregeld.</p>
-<form method="post" action="{% url 'planning:application_confirm' application.pk %}">{% csrf_token %}
-<button class="button button-primary" type="submit">Plaatsing definitief bevestigen</button></form>
-<div class="mhav-app-note"><strong>Gevolg:</strong> de geleider en hond worden automatisch gekoppeld, de definitieve inschrijving wordt verwerkt en een plaatsingsmail wordt ingepland.</div>
-{% else %}
-<div class="mhav-app-warning">Definitief plaatsen is nog niet mogelijk.
-{% if not placement_group_approved %}De lesgroep moet eerst worden goedgekeurd in Groepsindeling.{% endif %}
-{% if needs_season_consent %} De cursist moet het andere seizoen eerst accepteren.{% endif %}
-</div>
-{% endif %}
-{% endif %}
+<p><a href="{% url 'planning:application_plan_review' %}">Naar het planningsdashboard →</a></p>
 {% endif %}
 </section>
 
@@ -184,30 +175,7 @@
 
 <section class="mhav-app-card" aria-labelledby="payment-heading">
 <h2 id="payment-heading">4. Betaling</h2>
-{% if application.linked_enrollment_id %}
-{% if payment %}
-<p><strong>Status:</strong> {{ payment.get_status_display }} · <strong>Referentie:</strong> {{ payment.reference }}</p>
-<p><strong>Cursusbedrag:</strong> {% if payment.amount_due is not None %}€ {{ payment.amount_due }}{% else %}Nog niet vastgesteld{% endif %} · <strong>Betaaltermijn:</strong> {{ payment.due_at|date:'d-m-Y' }}</p>
-{% if payment.status == 'paid' %}<div class="mhav-app-note">Betaald op {{ payment.paid_at|date:'d-m-Y H:i' }}. Vastgelegd door {{ payment.paid_by }}. Betaallink is niet beschikbaar.</div>
-{% elif payment.status == 'pending' %}
-<div class="mhav-app-note">De plaats is gereserveerd. De cursist kan via Mijn MHAV online betalen zodra Stripe is geconfigureerd. Een beheerder kan ook een handmatige betaling registreren.</div>
-<form method="post" action="{% url 'planning:application_payment' application.pk %}">{% csrf_token %}
-<input type="hidden" name="action" value="amount"><label>Cursusbedrag (€)</label><input type="number" name="amount" min="0.01" max="9999999.99" step="0.01" value="{{ payment.amount_due|default_if_none:'' }}" required>
-<label>Toelichting (verplicht)</label><textarea name="note" required rows="2"></textarea><button class="button button-outline" type="submit">Bedrag vastleggen</button></form>
-<form method="post" action="{% url 'planning:application_payment' application.pk %}">{% csrf_token %}
-<input type="hidden" name="action" value="paid"><label>Betaalmethode</label><select name="method"><option value="bank">Bankoverschrijving</option><option value="cash">Contant</option><option value="other">Anders</option></select>
-<label>Toelichting (verplicht)</label><textarea name="note" required rows="2" placeholder="Wanneer en hoe is de betaling gecontroleerd?"></textarea>
-<button class="button button-primary" type="submit">Betaling als ontvangen registreren</button></form>
-<div class="mhav-app-note">Gevolg: betalingsstatus wordt Betaald, wijziging wordt gelogd en de cursist krijgt een bevestigingsmail. Er is geen online betaallink beschikbaar.</div>
-{% endif %}
-{% if payment.status == 'pending' and not payment.cancelled_at %}
-<h3>Betaaltermijn en communicatie</h3><form method="post" action="{% url 'planning:payment_deadline_manage' application.pk %}">{% csrf_token %}<input type="hidden" name="action" value="deadline"><label>Nieuwe betaaldatum</label><input type="date" name="due_date" value="{{ payment.due_at|date:'Y-m-d' }}" required><label>Toelichting</label><textarea name="note" required></textarea><button class="button" type="submit">Betaaltermijn wijzigen</button></form>
-<form method="post" action="{% url 'planning:payment_deadline_manage' application.pk %}">{% csrf_token %}<input type="hidden" name="action" value="resend"><label>Toelichting</label><textarea name="note" required></textarea><button class="button" type="submit">Betalingsverzoek opnieuw versturen</button></form>
-{% elif payment.cancelled_at %}<p><strong>Geannuleerd:</strong> {{ payment.cancelled_at|date:'d-m-Y H:i' }} ({{ payment.cancellation_reason }})</p>{% endif %}
-<details><summary>Betalingshistorie</summary><ul>{% for event in payment.events.all %}<li>{{ event.recorded_at|date:'d-m-Y H:i' }} — {{ event.action }} — {{ event.actor }}: {{ event.note }}</li>{% empty %}<li>Nog geen wijzigingen.</li>{% endfor %}</ul></details>
-{% else %}<p>De betalingsregistratie wordt aangemaakt bij de definitieve plaatsing. Voor oudere definitieve aanmeldingen kan de beheerder deze eenmalig initialiseren.</p>
-<form method="post" action="{% url 'planning:application_payment' application.pk %}">{% csrf_token %}<input type="hidden" name="action" value="initialize"><label>Toelichting</label><textarea name="note" required></textarea><button type="submit" class="button button-outline">Betalingsregistratie initialiseren</button></form>{% endif %}
-{% else %}<p>Betaling wordt pas relevant na definitieve plaatsing.</p>{% endif %}
+<p><strong>Status:</strong> {% if payment.cancelled_at %}Geannuleerd{% elif payment %}{{ payment.get_status_display }}{% elif application.linked_enrollment_id %}Betalingsregistratie ontbreekt{% else %}Nog geen betaalverzoek{% endif %}</p>
 </section>
 <section class="mhav-app-card" aria-labelledby="status-heading">
 <h2 id="status-heading">5. Statusbeheer en acties</h2>

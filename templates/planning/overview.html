@@ -1,9 +1,22 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Cursusadministratie | MHAV{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/mhav-beheer.css' %}"><link rel="stylesheet" href="{% static 'css/mhav-v21e.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/mhav-beheer.css' %}"><link rel="stylesheet" href="{% static 'css/mhav-v21e.css' %}"><link rel="stylesheet" href="{% static 'css/mhav-cursusadministratie-help.css' %}">{% endblock %}
 {% block content %}
-<section class="page-intro"><div class="container"><a href="{% url 'accounts:beheer' %}">← Beheer</a><h1>Cursusadministratie</h1><p>Seizoenen, lesgroepen en aanmeldingen in één overzicht.</p></div></section>
+<section class="page-intro">
+  <div class="container mhav-help-banner">
+    <div class="mhav-help-banner__copy">
+      <a href="{% url 'accounts:beheer' %}">← Beheer</a>
+      <h1>Cursusadministratie</h1>
+      <p>Seizoenen, lesgroepen en aanmeldingen in één overzicht.</p>
+    </div>
+    <button class="button button-outline mhav-help-open" type="button"
+            data-help-open aria-haspopup="dialog" aria-controls="mhav-course-admin-help">
+      <span class="mhav-help-open__icon" aria-hidden="true">?</span>
+      <span>Uitleg &amp; werkwijze</span>
+    </button>
+  </div>
+</section>
 <section class="section"><div class="container mhav-admin-refresh">
   <div class="mhav-admin-panel"><h2>Snelle navigatie</h2><div class="mhav-admin-actions">
     <a class="button button-primary" href="{% url 'planning:application_list' %}">Inschrijfaanvragen</a>
@@ -22,4 +35,86 @@
     </a>
   {% empty %}<div class="mhav-admin-panel"><p>Er zijn nog geen seizoenen. Maak je eerste seizoen aan.</p></div>{% endfor %}</div>
 </div></section>
+ 
+<dialog class="mhav-help-dialog" id="mhav-course-admin-help" aria-labelledby="mhav-course-admin-help-title">
+  <div class="mhav-help-dialog__header">
+    <div>
+      <span class="mhav-help-eyebrow">MHAV · BEHEER</span>
+      <h2 id="mhav-course-admin-help-title">Uitleg cursusadministratie</h2>
+      <p>Een praktisch overzicht van het voorbereiden van een seizoen tot het verwerken van betalingen.</p>
+    </div>
+    <button class="mhav-help-close" type="button" data-help-close aria-label="Uitleg sluiten">×</button>
+  </div>
+  <nav class="mhav-help-toc" aria-label="Onderwerpen in deze uitleg">
+    <a href="#help-season">Seizoenen</a><a href="#help-catalogue">Cursusaanbod</a><a href="#help-groups">Lesgroepen</a>
+    <a href="#help-publish">Website</a><a href="#help-applications">Aanvragen</a><a href="#help-payments">Betalingen</a><a href="#help-status">Statussen</a>
+  </nav>
+  <div class="mhav-help-dialog__body">
+    <section class="mhav-help-section" id="help-season">
+      <h3><span>01</span> Een nieuw seizoen starten</h3>
+      <p>Een seizoen vormt de planning waarbinnen je lesgroepen, instructeurs en cursusinschrijvingen beheert.</p>
+      <ol>
+        <li>Klik op <strong>+ Nieuw seizoen</strong> bij Snelle navigatie.</li>
+        <li>Geef het seizoen een herkenbare naam, bijvoorbeeld <em>Voorjaar 2027</em>.</li>
+        <li>Vul de startdatum, einddatum en overige gevraagde seizoensgegevens in.</li>
+        <li>Gebruik <strong>Concept</strong> zolang je de planning voorbereidt.</li>
+        <li>Sla het seizoen op en open het om de cursussen en lesgroepen in te richten.</li>
+      </ol>
+    </section>
+    <section class="mhav-help-section" id="help-catalogue">
+      <h3><span>02</span> Wat doet Cursusaanbod?</h3>
+      <p>Bij <strong>Cursusaanbod</strong> beheer je de cursussen die MHAV aanbiedt en de bijbehorende cursusinformatie. Een seizoen gebruikt deze cursusdefinities om een concrete planning te maken.</p>
+      <p>Kort gezegd: Cursusaanbod beschrijft <em>wat</em> MHAV aanbiedt; het seizoen bevat de planning van <em>wanneer</em> en in welke lesgroepen dit wordt georganiseerd.</p>
+    </section>
+    <section class="mhav-help-section" id="help-groups">
+      <h3><span>03</span> Lesgroepen en instructeurs</h3>
+      <p>Open een seizoen om de lesgroepen voor dat seizoen te beheren. Per lesgroep beheer je de cursus, het lesmoment, de capaciteit en de toegewezen instructeur(s).</p>
+      <ul>
+        <li>Controleer of de lesmomenten en lesdata correct zijn.</li>
+        <li>Controleer de beschikbaarheid van instructeurs.</li>
+        <li>Los ontbrekende instructeursdekking op voordat de lessen starten.</li>
+      </ul>
+    </section>
+    <section class="mhav-help-section" id="help-publish">
+      <h3><span>04</span> Cursus zichtbaar maken op de website</h3>
+      <p>De instelling <strong>Toon op website</strong> bepaalt of bezoekers kunnen zien dat er voor deze cursus in dit seizoen een groep gepland is.</p>
+      <p>Bezoekers zien dat er een cursus gepland is, maar kiezen niet zelf een individuele lesgroep. De indeling van cursisten gebeurt door de beheerder.</p>
+    </section>
+    <section class="mhav-help-section" id="help-applications">
+      <h3><span>05</span> Inschrijfaanvragen verwerken</h3>
+      <ol>
+        <li>Open <strong>Inschrijfaanvragen</strong> via Snelle navigatie.</li>
+        <li>Controleer de gegevens van de cursist en de hond.</li>
+        <li>Controleer of het e-mailadres is bevestigd.</li>
+        <li>Gebruik het planningsdashboard om de cursist handmatig in een passende lesgroep te plaatsen.</li>
+      </ol>
+      <p>Een aanvraag is nog geen definitieve cursusplaats. De betaalstatus en de bevestiging van de cursusplaats worden afzonderlijk bijgehouden.</p>
+    </section>
+    <section class="mhav-help-section" id="help-payments">
+      <h3><span>06</span> Betaalverzoeken en betalingen</h3>
+      <ul>
+        <li>Controleer in het planningsdashboard de cursist, hond en lesgroep.</li>
+        <li>Verstuur het betaalverzoek vanuit de cursistenkaart in de planning.</li>
+        <li>Volg de betaalstatus in de aanmelding.</li>
+        <li>De bevestiging van de cursusplaats hoort pas na een succesvol verwerkte betaling te worden verstuurd.</li>
+      </ul>
+      <p>De betalingssectie bij de aanvraag is bedoeld om de status te bekijken. Het betaalverzoek verstuur je vanuit de planning.</p>
+    </section>
+    <section class="mhav-help-section" id="help-status">
+      <h3><span>07</span> Seizoensstatussen</h3>
+      <div class="mhav-help-status-list">
+        <div><strong>Concept</strong><p>Het seizoen wordt voorbereid.</p></div>
+        <div><strong>Actief</strong><p>Het seizoen is operationeel.</p></div>
+        <div><strong>Afgesloten</strong><p>Het seizoen is beëindigd.</p></div>
+      </div>
+      <p>De seizoensstatus en de instelling <strong>Toon op website</strong> hebben verschillende functies. De status geeft de fase van het seizoen aan; de zichtbaarheid wordt per cursus in het seizoen geregeld.</p>
+    </section>
+  </div>
+  <div class="mhav-help-dialog__footer">
+    <span>Mijn Hond Als Vriend</span>
+    <button class="button button-primary" type="button" data-help-close>Begrepen</button>
+  </div>
+</dialog>
+<script src="{% static 'js/mhav-help-dialog.js' %}" defer></script>
+
 {% endblock %}

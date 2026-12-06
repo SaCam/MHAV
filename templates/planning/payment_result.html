@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Cursusbetaling | MHAV{% endblock %}
+{% block content %}
+<section class="page-intro"><div class="container">
+{% if state == 'paid' %}
+<h1>Bedankt voor je betaling!</h1>
+<p>Je betaling is ontvangen en je cursusplaats is bevestigd. We kijken ernaar uit om jou en {{ application.dog_name|default:'je hond' }} te verwelkomen bij MHAV!</p>
+{% elif state == 'pending' %}
+<h1>Je betaling wordt verwerkt</h1><p>We wachten op de bevestiging van de betaalprovider. Betaal niet opnieuw. Vernieuw deze pagina om de status te controleren.</p>
+{% elif state == 'cancel' %}
+<h1>Betaling niet afgerond</h1><p>Je kunt de betaling opnieuw starten.</p>
+{% else %}<h1>Betalingsstatus</h1><p>Deze betaling is niet beschikbaar via deze link. Neem bij vragen contact op met MHAV.</p>{% endif %}
+</div></section>
+<section class="section"><div class="container">
+{% if state == 'paid' %}
+<div style="max-width:760px;border:1px solid #dce2da;border-radius:18px;padding:24px;background:white">
+<h2>Jouw cursusgegevens</h2><p><strong>Status: Betaald</strong></p>
+<dl style="display:grid;grid-template-columns: minmax(100px,1fr) 2fr;gap:12px">
+<dt>Cursus</dt><dd>{{ group.course_title }}</dd>
+<dt>Cursist</dt><dd>{{ application.first_name }} {{ application.last_name }}</dd>
+<dt>Hond</dt><dd>{{ application.dog_name|default:application.dog_profile.name }}</dd>
+<dt>Lesgroep</dt><dd>{{ group.name }}</dd>
+<dt>Seizoen</dt><dd>{{ group.season }}</dd>
+<dt>Eerste les</dt><dd>{{ group.first_lesson_date|date:'l j F Y'|default:'Wordt nog bekendgemaakt' }}</dd>
+<dt>Lestijd</dt><dd>{{ group.starts_at|time:'H:i' }} – {{ group.ends_at|time:'H:i' }}</dd>
+<dt>Betaald bedrag</dt><dd>€ {{ payment.amount_due }}</dd>
+<dt>Referentie</dt><dd>{{ payment.reference }}</dd>
+</dl></div>
+<p>Je ontvangt een bevestiging per e-mail met je cursusgegevens.</p>
+{% elif state == 'pending' %}<a class="button button-primary" href="">Status vernieuwen</a>
+{% elif state == 'cancel' %}<a class="button button-primary" href="{% url 'planning:stripe_guest_checkout' retry_token %}">Opnieuw betalen</a>{% endif %}
+<p><a class="button button-outline" href="{% url 'accounts:dashboard' %}">Naar Mijn MHAV →</a></p>
+<p><a class="text-link" href="{% url 'website:home' %}">Terug naar de homepage →</a></p>
+</div></section>
+{% endblock %}

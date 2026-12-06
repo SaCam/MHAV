@@ -59,13 +59,15 @@ class PublicApplicationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(CourseApplication.objects.count(), 0)
 
-    def test_planning_change_invalidates_registration(self):
+    def test_planning_change_preserves_registration(self):
         group = TrainingGroup.objects.get(season=self.offering.season, course=self.course)
         group.starts_at = '10:00'
         group.save()
         response = self.client.post(self.url, self.data)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(CourseApplication.objects.count(), 0)
+        self.assertRedirects(response, reverse('website:application_thanks'))
+        application = CourseApplication.objects.get()
+        self.assertEqual(application.season_id, self.offering.season_id)
+        self.assertIsNone(application.linked_enrollment)
 
     def test_consent_required(self):
         data = self.data.copy()

@@ -29,14 +29,16 @@
     <option value="member" {% if role == 'member' %}selected{% endif %}>Lid</option>
     <option value="trainer" {% if role == 'trainer' %}selected{% endif %}>Trainer</option>
     <option value="member_trainer" {% if role == 'member_trainer' %}selected{% endif %}>Lid én trainer</option>
-    <option value="no_role" {% if role == 'no_role' %}selected{% endif %}>Geen lid / trainer</option>
+    <option value="no_role" {% if role == 'no_role' %}selected{% endif %}>Geen lid of trainer</option>
   </select>
                 </div>
                 <div>
                     <label for="status-filter">Accountstatus</label><select id="status-filter" name="status">
     <option value="all" {% if status == 'all' %}selected{% endif %}>Alle accounts</option>
-    <option value="active" {% if status == 'active' %}selected{% endif %}>Actief</option>
-    <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactief</option>
+    <option value="active" {% if status == 'active' %}selected{% endif %}>Account ingeschakeld</option>
+    <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Account uitgeschakeld</option>
+    <option value="unclaimed" {% if status == 'unclaimed' %}selected{% endif %}>Nog niet geclaimd</option>
+    <option value="claimed" {% if status == 'claimed' %}selected{% endif %}>Wachtwoord ingesteld</option>
   </select>
                 </div>
                 <button class="button button-primary" type="submit">Filteren</button>
@@ -79,12 +81,19 @@
                                 Trainer
                             {% endif %}
                             {% if not account.is_mhav_member and not account.is_mhav_trainer and not account.is_superuser %}
-                                Geen lid / trainer
+                                Geen lid of trainer
                             {% endif %}
                             {% if not account.is_active %}
                                 · Inactief
                             {% endif %}
                             </small>
+                            <p style="margin:.35rem 0 0;font-size:.8rem;font-weight:600;">
+                                {% if not account.has_usable_password %}
+                                    <span style="color:#805b18;background:#fff3d4;border-radius:99px;padding:.2rem .65rem;">Nog niet geclaimd</span>
+                                {% else %}
+                                    <span style="color:#28553e;background:#e8f1e8;border-radius:99px;padding:.2rem .65rem;">Wachtwoord ingesteld</span>
+                                {% endif %}
+                            </p>
                         </div>
                         {% if not account.is_superuser %}
                             <a class="button button-outline" href="{% url 'accounts:beheer_user_edit' account.pk %}">Rechten aanpassen</a>

@@ -6,11 +6,9 @@ from .models import CourseApplication, Enrollment, Season, TrainingGroup
 
 def build_insights(season_id=None, course_id=None, phase="planning"):
     applications = CourseApplication.objects.select_related('course', 'season', 'proposed_group', 'linked_enrollment__group', 'payment').exclude(
-        status=CourseApplication.Status.REJECTED)
+        status__in=[CourseApplication.Status.REJECTED, CourseApplication.Status.DECLINED, CourseApplication.Status.WAITLIST]).filter(Q(linked_enrollment__isnull=False) | Q(email_verified_at__isnull=False, participant_confirmed_at__isnull=False))
     if season_id is not None:
         applications = applications.filter(Q(season_id=season_id) | Q(season__isnull=True, proposed_group__season_id=season_id) | Q(season__isnull=True, proposed_group__isnull=True, course_id__in=TrainingGroup.objects.filter(season_id=season_id).values('course_id')))
-    else:
-        applications = applications.filter(Q(season__isnull=False) | Q(proposed_group__isnull=False))
     if course_id is not None:
         applications = applications.filter(course_id=course_id)
     applications = list(applications.order_by('created_at', 'pk'))
@@ -52,11 +50,11 @@ def build_insights(season_id=None, course_id=None, phase="planning"):
             label = 'Verwerkt'
         elif group:
             preference = prefs.get(str(group.pk))
-            outcome = 'preferred' if preference == 'preferred' else 'alternative' if preference == 'ok' else 'check'
-            label = ('Open aanmelding · voorstel controleren' if app.season_id is None else {'preferred': 'Voorkeur', 'alternative': 'Alternatief', 'check': 'Controle nodig'}[outcome])
+            outcome = 'alternative'
+            label = 'Voorlopig geplaatst'
             proposed[group.pk] += 1
         else:
-            eligible = [g for g in groups if (app.season_id is None or g.season_id == app.season_id) and g.course_id == app.course_id and (prefs.get(str(g.pk)) in ('preferred', 'ok') or (app.season_id is None and not prefs))]
+            eligible = [g for g in groups if (app.season_id is None or g.season_id == app.season_id) and g.course_id == app.course_id]
             outcome = 'unplaced' if eligible else 'check'
             label = ('Open aanmelding · niet ingepland' if app.season_id is None else 'Niet geplaatst' if eligible else 'Controle nodig')
         if app.linked_enrollment_id:

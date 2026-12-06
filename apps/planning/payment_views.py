@@ -78,7 +78,7 @@ def payment_action(request, pk):
             payment.note = note
             payment.save(update_fields=['status','method','paid_at','paid_by','note','updated_at'])
             event = 'marked_paid'
-            notify_after_commit('MHAV - Betaling ontvangen',
+            notify_after_commit('MHAV - Je cursusplaats is bevestigd',
                 payment_received_body(payment),
                 [application.email])
         else:

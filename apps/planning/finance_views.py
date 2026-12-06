@@ -80,8 +80,8 @@ def fill_vacancy(request, pk):
     with transaction.atomic():
         group = get_object_or_404(TrainingGroup.objects.select_related('season', 'course').select_for_update(of=('self',)), pk=pk)
         occupied = Enrollment.objects.filter(group=group, status=Enrollment.Status.PLACED).count()
-        if not group.planning_locked_at or group.execution_status != 'planned' or group.season.status == Season.Status.CLOSED:
-            messages.error(request, 'Alleen goedgekeurde lesgroepen die nog niet gestart zijn kunnen worden aangevuld.')
+        if group.execution_status != 'planned' or group.season.status == Season.Status.CLOSED:
+            messages.error(request, 'Alleen lesgroepen die nog niet gestart zijn kunnen worden aangevuld.')
             return redirect('planning:group_detail', pk=pk)
         reserved = CourseApplication.objects.filter(proposed_group=group, linked_enrollment__isnull=True).count()
         if occupied + reserved >= group.capacity:

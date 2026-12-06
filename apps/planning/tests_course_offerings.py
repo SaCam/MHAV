@@ -24,7 +24,7 @@ class OfferingReadinessTests(TestCase):
         self.offering.override_reason = 'Vervanging telefonisch geregeld'
         self.assertTrue(self.offering.approval_valid())
 
-    def test_planning_change_invalidates_approval(self):
+    def test_planning_change_preserves_publication(self):
         snap = self.offering.planning_snapshot()
         self.offering.approved = True
         self.offering.coverage_override = True
@@ -34,7 +34,7 @@ class OfferingReadinessTests(TestCase):
         self.assertTrue(self.offering.accepts_applications())
         self.group.starts_at = time(10)
         self.group.save()
-        self.assertFalse(self.offering.accepts_applications())
+        self.assertTrue(self.offering.accepts_applications())
 
     def test_confirmed_availability_allows_approval_without_override(self):
         TrainerSeasonAvailability.objects.create(season=self.season, trainer=self.user, response='all', date_statuses={date(2027, 1, 2).isoformat(): 'yes'})
@@ -43,3 +43,22 @@ class OfferingReadinessTests(TestCase):
         self.offering.approved = True
         self.offering.approval_signature = snap['signature']
         self.assertTrue(self.offering.approval_valid())
+
+    def test_hidden_offering_rejects_applications(self):
+        self.offering.registration_open = False
+        self.assertFalse(self.offering.accepts_applications())
+
+    def test_no_groups_rejects_applications(self):
+        self.offering.registration_open = True
+        self.group.delete()
+        self.assertFalse(self.offering.accepts_applications())
+
+    def test_closed_season_rejects_applications(self):
+        self.offering.registration_open = True
+        self.season.status = Season.Status.CLOSED
+        self.assertFalse(self.offering.accepts_applications())
+
+    def test_unpublished_course_rejects_applications(self):
+        self.offering.registration_open = True
+        self.course.is_published = False
+        self.assertFalse(self.offering.accepts_applications())

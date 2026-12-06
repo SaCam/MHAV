@@ -36,11 +36,6 @@
                     <p>
                         Welke cursus wil je volgen?
                     </p>
-                    <div class="mhav-registration-field">
-                        <label for="{{ form.start_preference.id_for_label }}">{{ form.start_preference.label }} *</label>
-                        {{ form.start_preference }}{{ form.start_preference.errors }}
-                        <small>Kies alleen een seizoen als je een voorkeur voor een bepaalde cursusperiode hebt.</small>
-                    </div>
                     <div class="mhav-registration-grid">
                         {% for field in form %}
                             {% if field.name == 'season' or field.name == 'course' %}
@@ -55,7 +50,7 @@
                         {% endfor %}
                     </div>
                     <p>
-                        Is jouw cursus nog niet open voor inschrijving? Kies <strong>Open aanmelding (zonder seizoen)</strong>. Je toont dan interesse, maar hebt nog geen cursusplaats. Alleen cursussen met geopende inschrijving zijn bij een seizoen te kiezen.
+                        Is jouw cursus nog niet open voor inschrijving? Kies <strong>Geen voorkeur / open aanmelding (zonder seizoen)</strong>. Je toont dan interesse, maar hebt nog geen cursusplaats. Alleen cursussen met geopende inschrijving zijn bij een seizoen te kiezen.
                     </p>
                 </fieldset>
                 <fieldset>
@@ -127,27 +122,7 @@
                 </fieldset>
                 <fieldset>
                     <legend>5. Beschikbaarheid</legend>
-                    <p>
-                        Geef bij gepubliceerde lesmomenten je voorkeur aan, of beschrijf hieronder welke zaterdagen en tijden passen. Een voorkeur garandeert geen plaats.
-                    </p>
-                    {% if groups %}
-                        <div class="mhav-time-options">
-                            {% for group in groups %}
-                                <div class="mhav-time-row" data-course="{{ group.course_id|default_if_none:'' }}" data-season="{{ group.season_id }}">
-                                    <strong>{{ group.season.name }} — {{ group.get_day_display }} {{ group.starts_at|time:'H:i' }}–{{ group.ends_at|time:'H:i' }} ({{ group.name }})</strong><label><input type="radio" name="time_{{ group.pk }}" value="ok"> OK</label><label><input type="radio" name="time_{{ group.pk }}" value="preferred"> Dit tijdstip heeft mijn voorkeur</label><label><input type="radio" name="time_{{ group.pk }}" value="unavailable"> Dit tijdstip kan ik beslist niet</label>
-                                </div>
-                            {% endfor %}
-                        </div>
-                    {% else %}
-                        <p>
-                            Er zijn nog geen lesmomenten gepubliceerd voor deze selectie. Geef je beschikbaarheid hieronder aan.
-                        </p>
-                    {% endif %}
-                    {% if preference_error %}
-                        <p class="mhav-registration-error">
-                            {{ preference_error }}
-                        </p>
-                    {% endif %}
+                    <p>Geef aan welke dagen en tijden passen. MHAV deelt je in een lesgroep in.</p>
                     {% for field in form %}
                         {% if field.name == 'availability' %}
                             <div class="mhav-registration-field">
@@ -203,8 +178,7 @@
   note.setAttribute('role', 'status');
   note.style.marginTop = '8px';
   course.parentNode.appendChild(note);
-  const blankSeason = Array.from(season.options).find(o => !o.value);
-  if (blankSeason) blankSeason.textContent = 'Open aanmelding (zonder seizoen)';
+
   function update() {
     const sid = season.value;
     const previous = course.value;
